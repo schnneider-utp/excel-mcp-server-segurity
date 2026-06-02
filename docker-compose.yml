@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  excel-mcp:
+    build:
+      context: .
+      target: production
+    ports:
+      - "8017:8017"
+    environment:
+      - FASTMCP_PORT=8017
+    env_file:
+      - .env
+    volumes:
+      - excel_data:/app/excel_files
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8017/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  excel_data:

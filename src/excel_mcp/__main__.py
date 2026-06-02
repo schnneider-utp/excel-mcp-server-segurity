@@ -1,6 +1,12 @@
+import asyncio
+import logging
+import sys
+
 import typer
 
 from .server import run_sse, run_stdio, run_streamable_http
+
+logger = logging.getLogger("excel-mcp")
 
 app = typer.Typer(help="Excel MCP Server")
 
@@ -10,13 +16,11 @@ def sse():
     try:
         run_sse()
     except KeyboardInterrupt:
-        print("\nShutting down server...")
+        logger.info("Shutting down server...")
     except Exception as e:
-        print(f"\nError: {e}")
-        import traceback
-        traceback.print_exc()
+        logger.exception(f"Error: {e}")
     finally:
-        print("Service stopped.")
+        logger.info("Service stopped.")
 
 @app.command()
 def streamable_http():
@@ -24,27 +28,23 @@ def streamable_http():
     try:
         run_streamable_http()
     except KeyboardInterrupt:
-        print("\nShutting down server...")
+        logger.info("Shutting down server...")
     except Exception as e:
-        print(f"\nError: {e}")
-        import traceback
-        traceback.print_exc()
+        logger.exception(f"Error: {e}")
     finally:
-        print("Service stopped.")
+        logger.info("Service stopped.")
 
 @app.command()
 def stdio():
     """Start Excel MCP Server in stdio mode"""
     try:
         run_stdio()
-    except KeyboardInterrupt:
-        print("\nShutting down server...")
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        pass
     except Exception as e:
-        print(f"\nError: {e}")
-        import traceback
-        traceback.print_exc()
+        logger.exception(f"Error: {e}")
     finally:
-        print("Service stopped.")
+        logger.info("Service stopped.")
 
 if __name__ == "__main__":
     app() 

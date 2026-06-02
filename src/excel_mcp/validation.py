@@ -1,5 +1,6 @@
 import logging
 import re
+from contextlib import closing
 from typing import Any
 
 from openpyxl import load_workbook
@@ -11,81 +12,136 @@ from .exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
+DANGEROUS_FUNCTIONS = {
+    "INDIRECT",
+    "HYPERLINK",
+    "WEBSERVICE",
+    "DGET",
+    "RTD",
+    "INFO",
+    "CELL",
+    "GET.CELL",
+    "DOCUMENTS",
+    "ENCLOSED.TEXT",
+    "CALL",
+    "REGISTER",
+    "REGISTER.ID",
+    "EXEC",
+    "FILES",
+    "DIRECTORY",
+    "FILESYS",
+    "GETWORKBOOK",
+    "FILENAMES",
+    "EVALUATE",
+    "RUN",
+    "SEND.KEYS",
+    "APPLICATION",
+}
+
+WINDOWS_RESERVED_NAMES = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+}
+
+MAX_SHEET_NAME_LENGTH = 31
+
+
 def validate_formula_in_cell_operation(
-    filepath: str,
-    sheet_name: str,
-    cell: str,
-    formula: str
+    filepath: str, sheet_name: str, cell: str, formula: str
 ) -> dict[str, Any]:
     """Validate Excel formula before writing"""
     try:
-        wb = load_workbook(filepath)
-        if sheet_name not in wb.sheetnames:
-            raise ValidationError(f"Sheet '{sheet_name}' not found")
+        with closing(load_workbook(filepath)) as wb:
+            if sheet_name not in wb.sheetnames:
+                raise ValidationError(f"Sheet '{sheet_name}' not found")
 
-        if not validate_cell_reference(cell):
-            raise ValidationError(f"Invalid cell reference: {cell}")
+            if not validate_cell_reference(cell):
+                raise ValidationError(f"Invalid cell reference: {cell}")
 
-        # First validate the provided formula's syntax
-        is_valid, message = validate_formula(formula)
-        if not is_valid:
-            raise ValidationError(f"Invalid formula syntax: {message}")
+            # First validate the provided formula's syntax
+            is_valid, message = validate_formula(formula)
+            if not is_valid:
+                raise ValidationError(f"Invalid formula syntax: {message}")
 
-        # Additional validation for cell references in formula
-        cell_refs = re.findall(r'[A-Z]+[0-9]+(?::[A-Z]+[0-9]+)?', formula)
-        for ref in cell_refs:
-            if ':' in ref:  # Range reference
-                start, end = ref.split(':')
-                if not (validate_cell_reference(start) and validate_cell_reference(end)):
-                    raise ValidationError(f"Invalid cell range reference in formula: {ref}")
-            else:  # Single cell reference
-                if not validate_cell_reference(ref):
-                    raise ValidationError(f"Invalid cell reference in formula: {ref}")
+            # Additional validation for cell references in formula
+            cell_refs = re.findall(r"[A-Z]+[0-9]+(?::[A-Z]+[0-9]+)?", formula)
+            for ref in cell_refs:
+                if ":" in ref:  # Range reference
+                    start, end = ref.split(":")
+                    if not (
+                        validate_cell_reference(start) and validate_cell_reference(end)
+                    ):
+                        raise ValidationError(
+                            f"Invalid cell range reference in formula: {ref}"
+                        )
+                else:  # Single cell reference
+                    if not validate_cell_reference(ref):
+                        raise ValidationError(f"Invalid cell reference in formula: {ref}")
 
-        # Now check if there's a formula in the cell and compare
-        sheet = wb[sheet_name]
-        cell_obj = sheet[cell]
-        current_formula = cell_obj.value
+            # Now check if there's a formula in the cell and compare
+            sheet = wb[sheet_name]
+            cell_obj = sheet[cell]
+            current_formula = cell_obj.value
 
-        # If cell has a formula (starts with =)
-        if isinstance(current_formula, str) and current_formula.startswith('='):
-            if formula.startswith('='):
-                if current_formula != formula:
-                    return {
-                        "message": "Formula is valid but doesn't match cell content",
-                        "valid": True,
-                        "matches": False,
-                        "cell": cell,
-                        "provided_formula": formula,
-                        "current_formula": current_formula
-                    }
-            else:
-                if current_formula != f"={formula}":
-                    return {
-                        "message": "Formula is valid but doesn't match cell content",
-                        "valid": True,
-                        "matches": False,
-                        "cell": cell,
-                        "provided_formula": formula,
-                        "current_formula": current_formula
-                    }
+            # If cell has a formula (starts with =)
+            if isinstance(current_formula, str) and current_formula.startswith("="):
+                if formula.startswith("="):
+                    if current_formula != formula:
+                        return {
+                            "message": "Formula is valid but doesn't match cell content",
+                            "valid": True,
+                            "matches": False,
+                            "cell": cell,
+                            "provided_formula": formula,
+                            "current_formula": current_formula,
+                        }
                 else:
-                    return {
-                        "message": "Formula is valid and matches cell content",
-                        "valid": True,
-                        "matches": True,
-                        "cell": cell,
-                        "formula": formula
-                    }
-        else:
-            return {
-                "message": "Formula is valid but cell contains no formula",
-                "valid": True,
-                "matches": False,
-                "cell": cell,
-                "provided_formula": formula,
-                "current_content": str(current_formula) if current_formula else ""
-            }
+                    if current_formula != f"={formula}":
+                        return {
+                            "message": "Formula is valid but doesn't match cell content",
+                            "valid": True,
+                            "matches": False,
+                            "cell": cell,
+                            "provided_formula": formula,
+                            "current_formula": current_formula,
+                        }
+                    else:
+                        return {
+                            "message": "Formula is valid and matches cell content",
+                            "valid": True,
+                            "matches": True,
+                            "cell": cell,
+                            "formula": formula,
+                        }
+            else:
+                return {
+                    "message": "Formula is valid but cell contains no formula",
+                    "valid": True,
+                    "matches": False,
+                    "cell": cell,
+                    "provided_formula": formula,
+                    "current_content": str(current_formula) if current_formula else "",
+                }
 
     except ValidationError as e:
         logger.error(str(e))
@@ -93,6 +149,7 @@ def validate_formula_in_cell_operation(
     except Exception as e:
         logger.error(f"Failed to validate formula: {e}")
         raise ValidationError(str(e))
+
 
 def validate_range_in_sheet_operation(
     filepath: str,
@@ -102,59 +159,58 @@ def validate_range_in_sheet_operation(
 ) -> dict[str, Any]:
     """Validate if a range exists in a worksheet and return data range info."""
     try:
-        wb = load_workbook(filepath)
-        if sheet_name not in wb.sheetnames:
-            raise ValidationError(f"Sheet '{sheet_name}' not found")
-            
-        worksheet = wb[sheet_name]
-        
-        # Get actual data dimensions
-        data_max_row = worksheet.max_row
-        data_max_col = worksheet.max_column
-        
-        # Validate range
-        try:
-            start_row, start_col, end_row, end_col = parse_cell_range(start_cell, end_cell)
-        except ValueError as e:
-            raise ValidationError(f"Invalid range: {str(e)}")
-            
-        # If end not specified, use start
-        if end_row is None:
-            end_row = start_row
-        if end_col is None:
-            end_col = start_col
-            
-        # Validate bounds against maximum possible Excel limits
-        is_valid, message = validate_range_bounds(
-            worksheet, start_row, start_col, end_row, end_col
-        )
-        if not is_valid:
-            raise ValidationError(message)
-            
-        range_str = f"{start_cell}" if end_cell is None else f"{start_cell}:{end_cell}"
-        data_range_str = f"A1:{get_column_letter(data_max_col)}{data_max_row}"
-        
-        # Check if range is within data or extends beyond
-        extends_beyond_data = (
-            end_row > data_max_row or 
-            end_col > data_max_col
-        )
-        
-        return {
-            "message": (
-                f"Range '{range_str}' is valid. "
-                f"Sheet contains data in range '{data_range_str}'"
-            ),
-            "valid": True,
-            "range": range_str,
-            "data_range": data_range_str,
-            "extends_beyond_data": extends_beyond_data,
-            "data_dimensions": {
-                "max_row": data_max_row,
-                "max_col": data_max_col,
-                "max_col_letter": get_column_letter(data_max_col)
+        with closing(load_workbook(filepath)) as wb:
+            if sheet_name not in wb.sheetnames:
+                raise ValidationError(f"Sheet '{sheet_name}' not found")
+
+            worksheet = wb[sheet_name]
+
+            # Get actual data dimensions
+            data_max_row = worksheet.max_row
+            data_max_col = worksheet.max_column
+
+            # Validate range
+            try:
+                start_row, start_col, end_row, end_col = parse_cell_range(
+                    start_cell, end_cell
+                )
+            except ValueError as e:
+                raise ValidationError(f"Invalid range: {str(e)}")
+
+            # If end not specified, use start
+            if end_row is None:
+                end_row = start_row
+            if end_col is None:
+                end_col = start_col
+
+            # Validate bounds against maximum possible Excel limits
+            is_valid, message = validate_range_bounds(
+                worksheet, start_row, start_col, end_row, end_col
+            )
+            if not is_valid:
+                raise ValidationError(message)
+
+            range_str = f"{start_cell}" if end_cell is None else f"{start_cell}:{end_cell}"
+            data_range_str = f"A1:{get_column_letter(data_max_col)}{data_max_row}"
+
+            # Check if range is within data or extends beyond
+            extends_beyond_data = end_row > data_max_row or end_col > data_max_col
+
+            return {
+                "message": (
+                    f"Range '{range_str}' is valid. "
+                    f"Sheet contains data in range '{data_range_str}'"
+                ),
+                "valid": True,
+                "range": range_str,
+                "data_range": data_range_str,
+                "extends_beyond_data": extends_beyond_data,
+                "data_dimensions": {
+                    "max_row": data_max_row,
+                    "max_col": data_max_col,
+                    "max_col_letter": get_column_letter(data_max_col),
+                },
             }
-        }
     except ValidationError as e:
         logger.error(str(e))
         raise
@@ -162,15 +218,14 @@ def validate_range_in_sheet_operation(
         logger.error(f"Failed to validate range: {e}")
         raise ValidationError(str(e))
 
+
 def validate_formula(formula: str) -> tuple[bool, str]:
     """Validate Excel formula syntax and safety"""
     if not formula.startswith("="):
         return False, "Formula must start with '='"
 
-    # Remove the '=' prefix for validation
     formula = formula[1:]
 
-    # Check for balanced parentheses
     parens = 0
     for c in formula:
         if c == "(":
@@ -183,16 +238,54 @@ def validate_formula(formula: str) -> tuple[bool, str]:
     if parens > 0:
         return False, "Unclosed parenthesis"
 
-    # Basic function name validation
-    func_pattern = r"([A-Z]+)\("
+    func_pattern = r"([A-Z]+(?:\.[A-Z]+)*)\("
     funcs = re.findall(func_pattern, formula)
-    unsafe_funcs = {"INDIRECT", "HYPERLINK", "WEBSERVICE", "DGET", "RTD"}
 
     for func in funcs:
-        if func in unsafe_funcs:
+        if func in DANGEROUS_FUNCTIONS:
             return False, f"Unsafe function: {func}"
 
     return True, "Formula is valid"
+
+
+def validate_formula_for_conditional_format(formula: str) -> tuple[bool, str]:
+    """Validate formula for conditional formatting - formula type is disallowed for security"""
+    if not formula:
+        return True, "No formula"
+
+    if formula.startswith("="):
+        formula = formula[1:]
+
+    func_pattern = r"([A-Z]+(?:\.[A-Z]+)*)\("
+    funcs = re.findall(func_pattern, formula)
+
+    for func in funcs:
+        if func in DANGEROUS_FUNCTIONS:
+            return False, f"Unsafe function in conditional format: {func}"
+
+    return True, "Formula is valid for conditional formatting"
+
+
+def validate_sheet_name(name: str) -> tuple[bool, str]:
+    """Validate sheet name for security and Excel compatibility"""
+    if not name:
+        return False, "Sheet name cannot be empty"
+
+    if len(name) > MAX_SHEET_NAME_LENGTH:
+        return False, f"Sheet name exceeds {MAX_SHEET_NAME_LENGTH} characters"
+
+    if any(ord(c) < 32 for c in name):
+        return False, "Sheet name contains control characters"
+
+    if name.upper() in WINDOWS_RESERVED_NAMES:
+        return False, f"Sheet name '{name}' is a reserved Windows name"
+
+    invalid_chars = ["/", "\\", "*", "?", ":", "[", "]"]
+    for char in invalid_chars:
+        if char in name:
+            return False, f"Sheet name contains invalid character: {char}"
+
+    return True, "Sheet name is valid"
 
 
 def validate_range_bounds(

@@ -6,9 +6,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "mcp[cli]>=1.10.1",
-    "fastmcp>=2.0.0,<3.0.0",
     "openpyxl>=3.1.5",
-    "typer>=0.16.0"
+    "typer>=0.16.0",
+    "python-dotenv>=1.0.0",
+    "starlette>=0.40.0"
 ]
 [[project.authors]]
 name = "haris"
